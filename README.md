@@ -77,20 +77,31 @@ The racing *feels* like a skill game, but the result is drawn before the gates o
 
 ## Controls
 
-| Action | Mobile | Desktop |
-|--------|--------|---------|
-| Carve left/right | pull left/right | `A` / `D` |
-| Tuck (speed) | pull up + hold | hold `W` |
-| Brake / hard stop | pull down + hold | hold `S` |
-| Jump | single tap | `SPACE` |
-| Tricks (airborne) | swipe any direction | tap `W`/`A`/`S`/`D` |
-| Specials (airborne) | diagonal swipe | two direction keys together |
-| Max jump pop | release tuck right at the lip | release `W` at the lip |
-| Knuckle huck | brake into the lip | brake into the lip |
+| Action | Mobile | Desktop | Gamepad |
+|--------|--------|---------|---------|
+| Carve left/right | pull left/right | `A` / `D` | left stick / D-pad |
+| Tuck (speed) | pull up + hold | hold `W` | hold `RT` / `R2` |
+| Brake / hard stop | pull down + hold | hold `S` | hold `LT` / `L2` |
+| Jump | single tap | `SPACE` | `A` / `✕` |
+| Tricks (airborne) | swipe any direction | tap `W`/`A`/`S`/`D` | `LB`/`RB` spin, `Y`/`X` flip, or flick the right stick |
+| Specials (airborne) | diagonal swipe | two direction keys together | two of those buttons together, or a diagonal flick |
+| Max jump pop | release tuck right at the lip | release `W` at the lip | release `RT` at the lip |
+| Knuckle huck | brake into the lip | brake into the lip | `LT` into the lip |
+| Menus | tap | click | stick/D-pad to aim, `A` confirms, `B` backs out, `Start` drops in |
 
 A tap is a touch that goes down and straight back up without travelling, so it can never be
 confused with a hold (tuck/brake) or a flick (a trick). A mouse click is not a jump — on a
 desktop the jump is the space bar.
+
+Any standard-mapping pad works; PS5 and Xbox controllers both report that mapping over USB
+and Bluetooth. Browsers hide gamepads until one of their buttons is pressed, so press
+anything once and the control hint switches over. Nothing needs selecting: keyboard, touch
+and pad are all live at once, and the game reads whichever one is being used — a finger on
+the screen owns the steering while it is down, and otherwise the stick leads the keys.
+
+Haptics are wired to the things worth feeling: the kick off a jump, a landing, a crash, a
+rider knocking you flat, a boost gate, and crossing the line. Pads that cannot do them are
+left alone.
 
 ## Development
 
@@ -144,7 +155,8 @@ src/
     rng.js           seeded PRNG + value noise (mulberry32)
     rtp.js           paytable, RTP invariant check, outcome draw
     state.js         wallet + persistence (localStorage)
-    input.js         unified swipe/WASD input
+    input.js         unified swipe/WASD/gamepad input
+    gamepad.js       pad polling: ride controls, menu focus, haptics
     terrain.js       procedural course: heightfield, features, obstacles, meshes
     riderMesh.js     low-poly rider rigs + 12 gear models + poses
     player.js        player physics: slope accel, drag, air, tricks, stumbles

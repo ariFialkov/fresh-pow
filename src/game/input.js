@@ -1,17 +1,23 @@
-// Unified input for mobile (quad-directional swipe/pull) and desktop (WASD/arrows).
+// Unified input for touch (quad-directional swipe/pull), keyboard
+// (WASD/arrows) and gamepad (see gamepad.js, which writes into this).
 //
 // Continuous state (read every frame):
-//   steer  -1..1   (A/D, or horizontal pull from the touch anchor)
-//   brake  bool    (hold S, or pull down and hold)
-//   tuck   bool    (hold W, or pull up and hold)
+//   steer  -1..1   (A/D, horizontal pull from the touch anchor, left stick)
+//   brake  bool    (hold S, pull down and hold, left trigger)
+//   tuck   bool    (hold W, pull up and hold, right trigger)
 // Discrete events (for tricks while airborne):
 //   onSwipe(dir)   dir in 'left' | 'right' | 'up' | 'down'
 // Latched one-shots (drained once per frame by whoever acts on them):
 //   consumeJump()  true on the frame after the jump was asked for —
-//                  SPACE on a keyboard, a single tap on a touchscreen
+//                  SPACE, a single tap, or the gamepad's A/Cross
 // Timing helpers:
 //   lastTuckRelease  performance.now() ms of the last moment tuck was let go
 //                    (used for the "release at the lip for max pop" mechanic)
+//
+// The three sources are merged every time any of them changes: a touch's
+// steering wins while a finger is down (it is the only absolute one), and
+// otherwise the stick leads the keyboard. Holds are the union — whichever
+// device is asking for tuck or brake gets it.
 
 const SWIPE_DIST = 46; // px of fast movement that counts as a trick swipe
 const HOLD_DIST_Y = 52; // px of sustained pull that engages tuck/brake
@@ -32,6 +38,18 @@ export class Input {
     this.lastTuckRelease = -1e9;
     this.onSwipe = null;
     this._jumpAt = -1e9; // when the last jump was asked for
+    this.rumbleFn = null; // set by the gamepad driver when a pad is attached
+
+    // per-source state, merged in _apply()
+    this._kbSteer = 0;
+    this._kbTuck = false;
+    this._kbBrake = false;
+    this._touchSteer = 0;
+    this._touchTuck = false;
+    this._touchBrake = false;
+    this._padSteer = 0;
+    this._padTuck = false;
+    this._padBrake = false;
 
     this._keys = new Set();
     this._touch = null; // { id, ax, ay, sx, sy, st } anchor + swipe segment origin
@@ -66,6 +84,48 @@ export class Input {
     window.removeEventListener('pointercancel', this._onPointerUp);
   }
 
+  /**
+   * Merge the sources into the state the game reads. A finger down owns the
+   * steering — it is an absolute position rather than a nudge — and
+   * otherwise the stick leads, falling back to the keys. Holds are a union.
+   */
+  _apply() {
+    const touching = this._touch !== null;
+    this.steer = touching ? this._touchSteer : (this._padSteer || this._kbSteer);
+    const tuck = (touching && this._touchTuck) || this._kbTuck || this._padTuck;
+    const brake = (touching && this._touchBrake) || this._kbBrake || this._padBrake;
+    if (this.tuck && !tuck) this.lastTuckRelease = performance.now();
+    this.tuck = tuck;
+    this.brake = brake;
+  }
+
+  /** The gamepad's continuous controls, written once a frame. */
+  setPadState(steer, tuck, brake) {
+    this._padSteer = steer;
+    this._padTuck = tuck;
+    this._padBrake = brake;
+    this._apply();
+  }
+
+  /** Ask for a jump — the same request a tap or SPACE makes. */
+  requestJump() {
+    this._jumpAt = performance.now();
+  }
+
+  /** A trick direction from any source. */
+  swipe(dir) {
+    if (this.onSwipe) this.onSwipe(dir);
+  }
+
+  /**
+   * Haptics, if something is attached that can do them. Named by what
+   * happened rather than by motor strengths, so callers stay out of the
+   * gamepad's business.
+   */
+  rumble(kind) {
+    this.rumbleFn?.(kind);
+  }
+
   /** Jump asked for and not yet acted on? Drains the request. */
   consumeJump() {
     if (performance.now() - this._jumpAt > JUMP_BUFFER) return false;
@@ -91,7 +151,7 @@ export class Input {
       if (!this._keys.has(k)) {
         // fresh press doubles as a trick swipe while airborne
         const dir = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' }[k];
-        if (dir && this.onSwipe) this.onSwipe(dir);
+        if (dir) this.swipe(dir);
       }
       this._keys.add(k);
       this._applyKeys();
@@ -108,11 +168,9 @@ export class Input {
     const left = has('a', 'arrowleft');
     const right = has('d', 'arrowright');
     this._kbSteer = (right ? 1 : 0) - (left ? 1 : 0);
-    const wasTuck = this.tuck;
-    this.tuck = has('w', 'arrowup');
-    this.brake = has('s', 'arrowdown');
-    if (wasTuck && !this.tuck) this.lastTuckRelease = performance.now();
-    if (this._touch === null) this.steer = this._kbSteer;
+    this._kbTuck = has('w', 'arrowup');
+    this._kbBrake = has('s', 'arrowdown');
+    this._apply();
   }
 
   // ---------- touch / pointer ----------
@@ -133,11 +191,10 @@ export class Input {
     const dx = e.clientX - t.ax;
     const dy = e.clientY - t.ay;
     t.far = Math.max(t.far, Math.hypot(dx, dy)); // how far this touch ever strayed
-    this.steer = Math.max(-1, Math.min(1, dx / STEER_RANGE));
-    const wasTuck = this.tuck;
-    this.tuck = dy < -HOLD_DIST_Y;
-    this.brake = dy > HOLD_DIST_Y;
-    if (wasTuck && !this.tuck) this.lastTuckRelease = performance.now();
+    this._touchSteer = Math.max(-1, Math.min(1, dx / STEER_RANGE));
+    this._touchTuck = dy < -HOLD_DIST_Y;
+    this._touchBrake = dy > HOLD_DIST_Y;
+    this._apply();
 
     // discrete: fast swipe segments for tricks
     const sdx = e.clientX - t.sx;
@@ -147,15 +204,13 @@ export class Input {
       const h = sdx > 0 ? 'right' : 'left';
       const v = sdy > 0 ? 'down' : 'up';
       t.swiped = true;
-      if (this.onSwipe) {
-        // a diagonal flick is both directions at once — the special tricks
-        // (the player reads two swipes landing together as one)
-        if (Math.min(Math.abs(sdx), Math.abs(sdy)) > 0.55 * Math.max(Math.abs(sdx), Math.abs(sdy))) {
-          this.onSwipe(h);
-          this.onSwipe(v);
-        } else {
-          this.onSwipe(Math.abs(sdx) > Math.abs(sdy) ? h : v);
-        }
+      // a diagonal flick is both directions at once — the special tricks
+      // (the player reads two swipes landing together as one)
+      if (Math.min(Math.abs(sdx), Math.abs(sdy)) > 0.55 * Math.max(Math.abs(sdx), Math.abs(sdy))) {
+        this.swipe(h);
+        this.swipe(v);
+      } else {
+        this.swipe(Math.abs(sdx) > Math.abs(sdy) ? h : v);
       }
       t.sx = e.clientX;
       t.sy = e.clientY;
@@ -178,12 +233,9 @@ export class Input {
     // the canvas does not launch the rider.
     const now = performance.now();
     if (t.kind !== 'mouse' && !t.swiped && t.far <= TAP_SLOP && now - t.down <= TAP_MS) this._jumpAt = now;
-    if (this.tuck) this.lastTuckRelease = performance.now();
-    this.steer = this._kbSteer || 0;
-    this.tuck = false;
-    this.brake = false;
-    this._applyKeys();
+    this._touchSteer = 0;
+    this._touchTuck = false;
+    this._touchBrake = false;
+    this._apply();
   }
-
-  _kbSteer = 0;
 }

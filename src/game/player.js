@@ -307,6 +307,7 @@ export class Player {
     if (wantsJump && !this.airborne && !stumbling && !(this._grindT > 0)) {
       this._ollieT = 0;
       this._olliePopped = false;
+      this.input.rumble('pop');
     }
     if (this._ollieT >= 0) {
       this._ollieT += dt;
@@ -494,6 +495,7 @@ export class Player {
         if (g) {
           this.speed = Math.min(this.speed + 7 * S, 46 * S);
           this._boostT = 1.6;
+          this.input.rumble('boost');
           t.flashGate(g);
           if (this.hud) this.hud.trickToast('BOOST!', 'gate threaded');
           if (this.fx) this.fx.burst(this.pos, dir, { count: 60, speed: 5, up: 2, spread: 1.2, size: 0.24 });
@@ -554,6 +556,7 @@ export class Player {
         const impact = Math.min(1, -this.vy / 14);
         this._landT = 0;
         this._landAmp = 0.45 + impact * 0.55;
+        if (impact > 0.35) this.input.rumble('land');
         if (this.fx) {
           this.fx.burst(this.pos, dir, {
             count: 32 + Math.round(impact * 80),
@@ -772,6 +775,7 @@ export class Player {
   knockDown(byName) {
     if (this.knockT > 0) return;
     this.knockT = 1.7;
+    this.input.rumble('knocked');
     this.speed *= 0.25;
     this.switchRide = false;
     if (this.hud) this.hud.stumbleFlash(`taken out by ${byName}!`);
@@ -818,6 +822,7 @@ export class Player {
 
   stumble(reason) {
     this.stumbleT = 1.3;
+    this.input.rumble('stumble');
     this.immuneT = 2.5;
     this.speed *= 0.35;
     this.switchRide = false; // back up facing the way you came in

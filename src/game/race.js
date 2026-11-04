@@ -163,7 +163,7 @@ export class RaceScene {
     this._updateCamera(1, true);
 
     // debug/test hook (also handy in devtools)
-    window.__fp = { race: this, rockPenetration, SPEED_SCALE: S };
+    window.__fp = { ...window.__fp, race: this, menu: null, rockPenetration, SPEED_SCALE: S };
   }
 
   onBotFinish(bot) {
@@ -233,6 +233,7 @@ export class RaceScene {
       // player crosses the line
       if (!this.player.finished && this.player.progress >= this.terrain.length) {
         this.player.finished = true;
+        this.input.rumble('finish');
         this.playerClock = this.time - this.goTime;
         this.finishOrder.push({ name: 'You', color: 0xfbbf24, me: true });
         this._firstCross();

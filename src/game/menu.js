@@ -102,7 +102,7 @@ export class MenuScene {
     this.t = 0;
 
     // debug/test hook (also handy in devtools)
-    window.__fp = { menu: this, setPose };
+    window.__fp = { ...window.__fp, menu: this, race: null, setPose };
   }
 
   /** Rebuild the hero in the current ride and outfit. */

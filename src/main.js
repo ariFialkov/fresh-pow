@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { Input } from './game/input.js';
+import { GamepadDriver } from './game/gamepad.js';
 import { MenuScene, rosterFor } from './game/menu.js';
 import { RaceScene } from './game/race.js';
 import { randomSeed } from './game/rng.js';
@@ -22,6 +23,16 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 app.appendChild(renderer.domElement);
 
 const input = new Input(renderer.domElement);
+// the Gamepad API hands out snapshots rather than events, so the pad is read
+// once a frame from the loop below
+const pad = new GamepadDriver(input);
+pad.onConnect = (name) => {
+  console.info('gamepad:', name);
+  current?.hud?.padConnected?.();
+};
+// the input layer publishes itself for the probes (and for devtools); the
+// scenes merge themselves into the same object as they come and go
+window.__fp = { ...window.__fp, input, pad };
 
 let current = null;
 
@@ -112,6 +123,8 @@ renderer.setAnimationLoop(() => {
     fpsN = 0;
     fpsTimer = 0;
   }
+
+  pad.poll(dt);
 
   if (current) {
     current.update(dt);

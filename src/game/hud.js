@@ -354,16 +354,31 @@ export class RaceHud {
     ui().appendChild(el);
     this.el = el;
 
-    const touch = matchMedia('(pointer: coarse)').matches;
-    el.querySelector('#controls-hint').textContent = touch
-      ? 'pull ⬅➡ carve · pull ⬆ + hold tuck · pull ⬇ + hold brake · TAP to jump · swipe in air for tricks · diagonal swipe for specials · brake into a lip to knuckle'
-      : 'A/D carve · hold W tuck · hold S brake · SPACE to jump · tap WASD in air for tricks · two keys together for specials · brake into a lip to knuckle';
-    setTimeout(() => {
-      const h = el.querySelector('#controls-hint');
-      if (h) h.style.opacity = '0';
-    }, 9000);
+    this._hintFade = null;
+    this._showHint();
 
     this._toastTimer = null;
+  }
+
+  /** The control hint, for whichever device is actually being used. */
+  _showHint() {
+    const h = this.el?.querySelector('#controls-hint');
+    if (!h) return;
+    const padded = [...(navigator.getGamepads?.() ?? [])].some((p) => p && p.connected !== false);
+    const touch = matchMedia('(pointer: coarse)').matches;
+    h.textContent = padded
+      ? 'left stick carve · RT tuck · LT brake · A jump · LB/RB spin · Y/X flip · two together for specials · or flick the right stick · LT into a lip to knuckle'
+      : touch
+        ? 'pull ⬅➡ carve · pull ⬆ + hold tuck · pull ⬇ + hold brake · TAP to jump · swipe in air for tricks · diagonal swipe for specials · brake into a lip to knuckle'
+        : 'A/D carve · hold W tuck · hold S brake · SPACE to jump · tap WASD in air for tricks · two keys together for specials · brake into a lip to knuckle';
+    h.style.opacity = '';
+    clearTimeout(this._hintFade);
+    this._hintFade = setTimeout(() => { h.style.opacity = '0'; }, 9000);
+  }
+
+  /** A pad turned up mid-race: swap the hint over and show it again. */
+  padConnected() {
+    this._showHint();
   }
 
   countdown(text) {

@@ -52,6 +52,14 @@ html, body {
 }
 #ui svg { vertical-align: -0.15em; }
 
+/* Where the gamepad is pointing. Programmatic focus does not raise
+   :focus-visible, so the pad marks its own target. */
+#ui .pad-focus {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgb(56 189 248 / 22%);
+}
+
 .hidden { display: none !important; }
 
 /* ---------- Shared panel look: frosted glass with a cold edge ---------- */
