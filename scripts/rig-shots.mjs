@@ -3,10 +3,12 @@
 // narrow the run.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 
 const server = await preview({ preview: { port: Number(process.env.PORT || 4178), strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 700, height: 700 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 
 await page.goto(`http://localhost:${process.env.PORT || 4178}/`);

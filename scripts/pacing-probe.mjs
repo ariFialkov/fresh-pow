@@ -7,12 +7,14 @@
 // STYLE=n gives the ghost that much banked style by mid-race.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const port = 4341;
 const format = process.env.FORMAT || 'race';
 const style = Number(process.env.STYLE || 0);
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto(`http://localhost:${port}/?event=utah&format=${format}`);
 await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });

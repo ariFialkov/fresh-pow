@@ -790,6 +790,39 @@ html, body {
   box-shadow: 0 6px 20px rgba(56, 189, 248, 0.4);
 }
 
+/* ---- settling the round with the platform ---- */
+.results-card .settle-line { font-size: 12.5px; margin: 0 0 10px; opacity: 0.85; min-height: 1.3em; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.results-card .settle-line b { color: var(--gold); }
+.results-card .settle-line svg { color: var(--accent); }
+.results-card .settle-line.err { color: var(--danger); opacity: 1; }
+.results-card .settle-line .retry {
+  border: none; border-radius: 10px; padding: 6px 12px; font-weight: 800; font-size: 11px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  background: linear-gradient(180deg, #5ccfff, #1d9fe8 60%, #1479c2); color: #052033;
+}
+.results-btns button:disabled { opacity: 0.45; cursor: default; }
+
+/* ---- lodge points: cosmetic only, kept visibly apart from the balance ---- */
+.balance-pill.points-pill { font-size: 13px; padding: 6px 12px; }
+.balance-pill.points-pill svg, .balance-pill.points-pill .amt { color: var(--accent); }
+.shop-bal svg, .shop-bal span { color: var(--accent); }
+.shop-bal small { opacity: 0.6; font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; }
+
+/* ---- the lodge's one-line messages (a stake that could not be placed) ---- */
+.lodge-toast {
+  min-height: 0; max-height: 0; overflow: hidden; opacity: 0; transition: opacity 0.25s ease;
+  font-size: 12.5px; color: var(--snow); background: rgba(127, 29, 29, 0.75); border-radius: 10px; padding: 0 12px;
+}
+.lodge-toast.show { max-height: 4em; opacity: 1; padding: 6px 12px; }
+
+/* ---- blocking notices: connection, session over ---- */
+#notice {
+  position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+  background: rgba(5, 16, 26, 0.72); pointer-events: auto; padding: 16px;
+}
+.notice-card { max-width: 420px; width: 100%; padding: 16px 18px; text-align: center; animation: joinIn 0.4s ease; }
+.notice-msg { font-size: 14.5px; line-height: 1.45; margin: 14px 0 16px; }
+
 /* ---- solo formats: the sheet is posted one rider at a time ---- */
 .standings li.rv { opacity: 0; transform: translateY(8px); transition: opacity 0.35s ease, transform 0.35s ease; }
 .standings li.rv.in { opacity: 1; transform: none; }
@@ -797,6 +830,11 @@ html, body {
 .results-card .rv-late.in { opacity: 1; }
 
 /* small screens */
+/* short windows: a slimmer venue banner keeps the sheet's buttons in view */
+@media (max-height: 760px) {
+  .results-card .ev-shot { aspect-ratio: 42 / 9; }
+  .results-card .big-pos { font-size: 50px; margin: 6px 0 2px; }
+}
 @media (max-height: 560px) {
   .lobby { display: none; }
   .title-block p { display: none; }

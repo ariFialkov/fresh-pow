@@ -1,8 +1,10 @@
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4188, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto('http://localhost:4188/');
 await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });

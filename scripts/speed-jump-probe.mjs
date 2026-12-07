@@ -6,10 +6,12 @@
 //      swipe and a mid-air press do not
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const port = 4396;
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };

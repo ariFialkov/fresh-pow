@@ -2,12 +2,14 @@
 // starts a race, simulates driving, and fails on any console error.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 
 const server = await preview({ preview: { port: 4173, strictPort: true } });
 const shots = process.env.SHOTS === '1';
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 
 const errors = [];
 page.on('console', (m) => {

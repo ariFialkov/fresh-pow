@@ -2,10 +2,12 @@
 // a judged format — the progress bar must stay clear of the readouts.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4299, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 for (const [fmt, w, h] of [['combined', 900, 600], ['combined', 400, 720], ['halfpipe', 400, 720]]) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
+  await withRollerzStub(page); // the platform, offline
   await page.goto(`http://localhost:4299/?event=vermont&format=${fmt}`);
   await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
   await page.evaluate(() => document.querySelector('#start-btn').click());

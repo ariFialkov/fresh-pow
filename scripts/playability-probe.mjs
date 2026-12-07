@@ -3,10 +3,12 @@
 // and a screenshot of the bridge log resting in its banks.
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await createServer({ server: { port: 4287, strictPort: true } });
 await server.listen();
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 
 const startRace = async () => {

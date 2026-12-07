@@ -1,20 +1,27 @@
-// Persistent player state (virtual chips only — no real money anywhere).
+// What the game remembers between visits: the rider's ride and outfit, the
+// cosmetics they have unlocked, their lodge points, and the stake they last
+// picked. No money lives here — the balance belongs to the Rollerz platform
+// and is only ever read from it (rollerz.js).
 const KEY = 'freshpow_save_v1';
-
-export const START_BALANCE = 1000;
-export const BET_CHIPS = [10, 25, 50, 100, 250];
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw);
-      if (typeof s.balance === 'number' && s.balance >= 0) return s;
+      if (s && typeof s === 'object') {
+        // saves from before the platform carried a chip balance of their own;
+        // it was never money and nothing reads it now
+        delete s.balance;
+        if (!(Number.isInteger(s.points) && s.points >= 0)) s.points = 0;
+        if (!Array.isArray(s.owned)) s.owned = [];
+        return s;
+      }
     }
   } catch {
     /* corrupted or unavailable storage -> fresh save */
   }
-  return { balance: START_BALANCE, gearId: 'board-midnight', outfitId: 'fit-classic', owned: [], bet: 25, name: 'You' };
+  return { gearId: 'board-midnight', outfitId: 'fit-classic', owned: [], points: 0, bet: null, name: 'You' };
 }
 
 export const state = load();
@@ -25,14 +32,4 @@ export function save() {
   } catch {
     /* private mode etc. — play on without persistence */
   }
-}
-
-/** Broke? The lodge comps you back to a playable stack. */
-export function needsTopUp() {
-  return state.balance < BET_CHIPS[0];
-}
-
-export function topUp() {
-  state.balance += 500;
-  save();
 }

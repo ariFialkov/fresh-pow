@@ -3,9 +3,11 @@
 // which way the knees bend, for the idle and tuck poses.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4333, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 400, height: 400 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto('http://localhost:4333/');
 await page.waitForFunction(() => !!window.__fp?.menu, undefined, { timeout: 30000 });

@@ -26,6 +26,8 @@ export const CUP_CREST = svg(
 );
 
 export const CHIP_ICON = svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>');
+// lodge points: a snowflake, so they never read as money
+export const POINTS_ICON = svg('<path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10"/><path d="M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>');
 export const LOCK_ICON = svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11 V7 a4 4 0 0 1 8 0 v4"/>');
 export const CHECK_ICON = svg('<path d="M5 12 l5 5 L20 7"/>');
 export const SHOP_ICON = svg('<path d="M4 8 h16 l-1.5 12 h-13z"/><path d="M9 8 V6 a3 3 0 0 1 6 0 v2"/>');

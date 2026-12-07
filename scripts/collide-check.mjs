@@ -2,10 +2,12 @@
 // flattens the bot, and the race still completes with the drawn outcome.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 
 const server = await preview({ preview: { port: Number(process.env.PORT || 4179), strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 const fail = (m) => { console.error('COLLIDE FAILED:', m); process.exit(1); };

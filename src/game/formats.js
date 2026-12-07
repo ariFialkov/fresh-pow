@@ -1,5 +1,5 @@
 // Race formats: what tonight's event is scored on, rolled alongside the
-// venue. The finishing draw (rtp.js) stays the single source of truth for
+// venue. The finishing draw (the platform's round, outcome.js) stays the single source of truth for
 // the result and the payout — a format only changes which numbers the
 // riders appear to be ranked on, and the bots' numbers are dealt so that
 // those numbers rank in the drawn order.

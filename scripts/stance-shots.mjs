@@ -4,9 +4,11 @@
 // POSE=tuck picks the pose (default idle).
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4331, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 520, height: 520 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto('http://localhost:4331/');
 await page.waitForFunction(() => !!window.__fp?.menu, undefined, { timeout: 30000 });

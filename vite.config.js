@@ -51,10 +51,43 @@ function modelExtension() {
   };
 }
 
+// The Rollerz platform: every round's result, every balance and every payout
+// comes from its servers, through two scripts loaded ahead of the game — the
+// SDK, then the Ragency engine that certifies what the game shows. The
+// testing environment is the default for every build, as the platform asks
+// of anything uploaded to its beta; a release sets
+//   VITE_ROLLERZ_URL=https://prod.rollerz.dev npm run build
+// The value is checked here, at build time: a typo, a stray http:// or any
+// other host would hand the game's money flow to a script nobody vetted, so
+// it fails the build instead of shipping.
+const ROLLERZ_ORIGINS = ['https://test.rollerz.dev', 'https://prod.rollerz.dev'];
+const ROLLERZ_URL = (process.env.VITE_ROLLERZ_URL || ROLLERZ_ORIGINS[0]).replace(/\/+$/, '');
+if (!ROLLERZ_ORIGINS.includes(ROLLERZ_URL)) {
+  throw new Error(`VITE_ROLLERZ_URL must be one of ${ROLLERZ_ORIGINS.join(', ')} — got "${ROLLERZ_URL}"`);
+}
+
+function rollerzScripts() {
+  return {
+    name: 'fresh-pow-rollerz-scripts',
+    // in <head>, SDK first and Ragency second, from the same environment —
+    // the order and placement the platform documents
+    // — the game's own page only, not the asset tools under tools/
+    transformIndexHtml: (html, ctx) => (/(^|\/)index\.html$/.test(ctx.path) && !ctx.path.includes('/tools/')
+      ? [
+        { tag: 'script', attrs: { src: `${ROLLERZ_URL}/sdk/sdk.global.js` }, injectTo: 'head' },
+        { tag: 'script', attrs: { src: `${ROLLERZ_URL}/ragency/ragency.global.js` }, injectTo: 'head' },
+      ]
+      : []),
+  };
+}
+
 export default defineConfig({
   // Relative base so the built app works from any static host or sub-path
   base: './',
-  plugins: [modelExtension()],
+  plugins: [modelExtension(), rollerzScripts()],
+  define: {
+    __ROLLERZ_URL__: JSON.stringify(ROLLERZ_URL),
+  },
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 1200,

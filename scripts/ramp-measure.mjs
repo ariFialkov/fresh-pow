@@ -3,10 +3,12 @@
 // height in model units — what the rider surface in startgate.js must match.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await createServer({ server: { port: 4331, strictPort: true } });
 await server.listen();
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage();
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto('http://localhost:4331/');
 await page.waitForFunction(() => !!window.__fp, undefined, { timeout: 180000 });

@@ -3,9 +3,11 @@
 // the gear's tips sit above or below the snow while checked.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4381, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 for (const type of ['board', 'ski']) {
   await page.goto('http://localhost:4381/?event=utah&format=race');

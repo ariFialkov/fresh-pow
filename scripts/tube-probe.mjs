@@ -6,10 +6,12 @@ import { chromium } from 'playwright';
 // dev server, not preview: the probe imports the game's own modules so it can
 // check the collider's numbers against the mesh it is supposed to match
 import { createServer } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await createServer({ server: { port: 4277, strictPort: true } });
 await server.listen();
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 
 for (let i = 0; i < 14; i++) {

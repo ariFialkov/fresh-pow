@@ -2,12 +2,14 @@
 // at its lock, and a combined-format results sheet.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4303, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const ready = async (page) => page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
 
 for (const [w, h] of [[1000, 640], [400, 760]]) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
+  await withRollerzStub(page); // the platform, offline
   page.on('pageerror', (e) => console.error('pageerror:', e));
   await page.goto('http://localhost:4303/');
   await ready(page);
@@ -43,6 +45,7 @@ for (const [w, h] of [[1000, 640], [400, 760]]) {
 }
 // results: combined, settled with a real style total
 const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto('http://localhost:4303/?event=japan&format=combined');
 await ready(page);

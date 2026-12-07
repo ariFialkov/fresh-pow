@@ -4,7 +4,10 @@ A 3D "simulated multiplayer" betting racing game for mobile and desktop, install
 Five riders drop down a procedurally generated mountain — you control one of them, the other
 four are bots that join the lobby like real players and race around you.
 
-> **Virtual chips only.** There is no real money anywhere in this game.
+> **The money is the platform's.** Fresh Pow runs on the [Rollerz](https://rollerz.dev) platform.
+> The balance, the stakes on offer, every round's result and every payout come from the
+> platform's servers through its SDK. The game only displays money: it never computes a win,
+> never holds a balance, and never decides an outcome.
 
 ## Play it
 
@@ -19,22 +22,54 @@ On your phone, open the link and "Add to Home Screen" to install it as a PWA.
 
 ## How it works
 
-### The betting core (deterministic outcome)
+### The betting core: Single Shot, steered by Ragency
 
-The racing *feels* like a skill game, but the result is drawn before the gates open:
+The racing *feels* like a skill game, but the result is settled on the platform before the
+gates open. Fresh Pow plays the platform's **Single Shot** math engine on its **`ragency`**
+preset, and everything that touches money lives in [`src/game/rollerz.js`](src/game/rollerz.js):
 
-- **RTP is 96%.** Right before the countdown, the player's finishing position (1–5) is drawn
-  from the paytable in [`src/game/rtp.js`](src/game/rtp.js):
+1. **Stake.** *Drop In* (or *Race Again*) calls `sdk.play(stake)`. The stake is one of the
+   amounts the session offers, and the server answers with the band the shot landed in and
+   `totalWinAmount`, the stake times the paid multiple. That result is final.
+2. **Race.** The band becomes a finishing position
+   ([`src/game/outcome.js`](src/game/outcome.js)), and the bots pace themselves so the player
+   crosses the line in it:
 
-  | Position | Probability | Multiplier |
-  |----------|-------------|------------|
-  | 1st      | 15%         | ×3.2       |
-  | 2nd      | 20%         | ×1.4       |
-  | 3rd      | 20%         | ×0.7       |
-  | 4th      | 20%         | ×0.3       |
-  | 5th      | 25%         | ×0.0       |
+   | Placing | The band pays | On the `ragency` ladder | Share of rounds |
+   |---------|---------------|-------------------------|-----------------|
+   | 1st     | ×1.5 and up   | ×1.5, 2, 5, 10, 25, 49.98 | 11.2% |
+   | 2nd     | above ×1      | ×1.2                    | 17%   |
+   | 3rd     | ×1, stake back | ×1                     | 25%   |
+   | 4th     | ×0.5 up to ×1 | ×0.5, 0.8               | 35.6% |
+   | 5th     | under ×0.5    | ×0, 0.25                | 11.2% |
 
-  Expected value = `Σ p·mult` = **0.96** — prizes scale linearly with the bet.
+   A better finish always means a bigger prize. The placing is only the story told around the
+   payout, and never changes it.
+3. **Report.** The results screen counts the prize up to `totalWinAmount`, sending every
+   value it shows to the Ragency engine (`ragency.updateWin`), then reports the round as
+   played out (`ragency.reportResult`). Ragency certifies that what the player saw matches what
+   the server decided.
+4. **Collect.** `sdk.collect(roundId)` pays the win and closes the round. The way out of the
+   results stays shut until it succeeds; a failed collect keeps the sheet up with a retry,
+   which the platform guarantees is safe.
+
+What keeps it safe:
+
+- **No local money.** No balance, paytable, odds or payout math exists in the client. The
+  game reads the balance and the stakes from the session and shows the server's figures.
+- **One round at a time.** `play` refuses before sending anything while a round is open or
+  another play is on its way, so a double tap or a held button can never stake twice.
+- **Every platform error is handled by its code.** A session that has ended sends the player
+  back to the platform's lobby; a blocked territory or a second window stops the game; a call
+  the server cannot vouch for asks for a reload and is never resent.
+- **Server text is never markup.** Error messages and the currency's prefix and suffix are
+  escaped before they reach the page.
+- **Test outcomes stay out of releases.** Forcing a band (the platform's dev panel) exists in
+  development builds only, and only where the server allows it, which production never does.
+  A release bundle contains none of that code.
+- **The SDK host is pinned at build time.** The script tags come from `VITE_ROLLERZ_URL`,
+  `https://test.rollerz.dev` by default. Any value other than the testing or production
+  origin fails the build. For a release: `VITE_ROLLERZ_URL=https://prod.rollerz.dev npm run build`.
 
 - **Bots are pacing controllers, not racers** ([`src/game/bots.js`](src/game/bots.js)).
   Through the race they shuffle dramatically around the player using seeded noise, then over
@@ -48,9 +83,13 @@ The racing *feels* like a skill game, but the result is drawn before the gates o
 ### The game around it
 
 - **Lobby scene** — summit vista of the *actual* course about to be raced, five start gates,
-  bots "joining" one by one with fake usernames, ride selector, bet chips, paytable.
+  bots "joining" one by one with fake usernames, ride selector, the session's stakes, and
+  what each placing can pay.
 - **12 rides** — 4 skis, 4 snowboards, 4 sleds (including an ice saucer). Purely cosmetic;
   identical handling, different silhouettes/stances.
+- **Pro shop and lodge points** — rides and outfits unlock with lodge points, earned by riding:
+  40 per finished run plus a tenth of its style points. They are not money and never touch
+  the balance; they cannot be bought, cashed out or staked.
 - **Procedural mountain** ([`src/game/terrain.js`](src/game/terrain.js)) — every race a fresh
   seed: meandering valley, rolls, mogul fields, kicker jumps, cliff drops, crevices, boulders,
   tree lines, course flags, finish arch. `heightAt(x,z)` is a pure function of the seed, so
@@ -116,7 +155,8 @@ Tests (headless Chromium via Playwright):
 
 ```bash
 node scripts/smoke.mjs        # boots lobby -> race, drives, fails on console errors
-node scripts/e2e.mjs          # asserts finish order + payout match the pre-drawn outcome
+node scripts/e2e.mjs          # finish order matches the round; prize, Ragency report and collect check out
+node scripts/rollerz-live-probe.mjs  # the same against the real testing server, one round per placing
 FULL=1 node scripts/e2e.mjs   # same, but rides the whole mountain (slow headless)
 node scripts/sim.mjs          # pure physics sim over a real terrain seed
 node scripts/gen-icons.mjs    # regenerate PWA icons (no image deps needed)
@@ -153,16 +193,18 @@ src/
   main.js            renderer, scene switching, game loop, SW registration
   game/
     rng.js           seeded PRNG + value noise (mulberry32)
-    rtp.js           paytable, RTP invariant check, outcome draw
-    state.js         wallet + persistence (localStorage)
+    rollerz.js       the Rollerz platform: session, play, Ragency, collect, errors
+    outcome.js       which placing a Single Shot band stands for
+    venues.js        the nine venues (scenery only)
+    state.js         ride, outfit, lodge points, last stake (localStorage)
     input.js         unified swipe/WASD/gamepad input
     gamepad.js       pad polling: ride controls, menu focus, haptics
     terrain.js       procedural course: heightfield, features, obstacles, meshes
     riderMesh.js     low-poly rider rigs + 12 gear models + poses
     player.js        player physics: slope accel, drag, air, tricks, stumbles
     bots.js          pacing controllers that realize the drawn outcome
-    menu.js          lobby scene (joins, gear select, bet)
-    race.js          race scene (countdown, camera, finish, payout)
+    menu.js          lobby scene (joins, gear select, stake)
+    race.js          race scene (countdown, camera, finish, settle)
     hud.js           DOM overlays: lobby UI, race HUD, results
     world.js         sky dome, lights, snowfall
 ```

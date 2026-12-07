@@ -1,16 +1,25 @@
 // All DOM overlays: lodge menu + pro shop, race HUD, event roller, results.
 // One class or function per screen, mounted into the fixed #ui layer.
 import { EQUIPMENT, TYPE_LABEL } from './equipment.js';
-import { BET_CHIPS, state, save } from './state.js';
-import { topPrize } from './rtp.js';
+import { state, save } from './state.js';
+import { platform } from './rollerz.js';
+import { prizeBands } from './outcome.js';
 import { fmtTime } from './formats.js';
 import { OUTFITS, outfitById, owns, buy, priceOf, SHOP_TABS, shelf } from './wardrobe.js';
-import { RIDE_ICON, FORMAT_ICON, CUP_CREST, CHIP_ICON, LOCK_ICON, CHECK_ICON, SHOP_ICON } from './icons.js';
+import { RIDE_ICON, FORMAT_ICON, CUP_CREST, CHIP_ICON, POINTS_ICON, LOCK_ICON, CHECK_ICON, SHOP_ICON } from './icons.js';
 import { itemArt, releaseItemArt } from './itemArt.js';
 
 const ui = () => document.getElementById('ui');
 
 const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString();
+// amounts are formatted with the session's currency, whose prefix and suffix
+// come from the server — escaped wherever they meet markup
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// a multiplier as the game shows it: to the cent, never more precise than the
+// win it stands for
+const fmtX = (x) => `&times;${(Math.round(x * 100) / 100).toFixed(2)}`;
+// the top of the ladder in play, for the billing
+const topBand = () => (platform.ladder?.length ? platform.ladder[platform.ladder.length - 1] : null);
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 const ORD = ['st', 'nd', 'rd', 'th', 'th'];
 const podium = (pos) => (pos === 1 ? 'p1' : pos === 2 ? 'p2' : pos === 3 ? 'p3' : 'pn');
@@ -26,7 +35,9 @@ export class MenuHud {
     this.gear = EQUIPMENT.find((e) => e.id === state.gearId) ?? EQUIPMENT[0];
     this.outfit = outfitById(state.outfitId);
     this.type = this.gear.type;
-    this.bet = BET_CHIPS.includes(state.bet) ? state.bet : BET_CHIPS[1];
+    // the stakes on offer come with the session; remember the last one picked
+    // only while it is still on offer
+    this.bet = platform.amounts.includes(state.bet) ? state.bet : platform.defaultAmount;
     this.riders = [];
 
     const el = document.createElement('div');
@@ -35,10 +46,11 @@ export class MenuHud {
       <div class="menu-top">
         <div class="title-block">
           <h1><span class="crest">${CUP_CREST}</span>FRESH <span>POW</span></h1>
-          <p>place your chips &middot; drop in</p>
+          <p>pick your stake &middot; drop in</p>
         </div>
         <div class="top-right">
-          <div class="panel balance-pill">${CHIP_ICON}<span class="amt" id="balance-amt"></span><small>chips</small></div>
+          <div class="panel balance-pill" title="Your balance">${CHIP_ICON}<span class="amt" id="balance-amt"></span>${platform.mode === 'demo' ? '<small>demo</small>' : ''}</div>
+          <div class="panel balance-pill points-pill" title="Lodge points: earned by riding, spent in the pro shop">${POINTS_ICON}<span class="amt" id="points-amt"></span><small>pts</small></div>
           <button id="shop-btn" class="pill-btn">${SHOP_ICON} Pro Shop</button>
         </div>
       </div>
@@ -69,11 +81,12 @@ export class MenuHud {
             <button class="arrow" id="fit-next" aria-label="next outfit">&#8250;</button>
           </div>
         </div>
-        <div class="panel bet-row" id="bet-row"><span class="lbl">Bet</span></div>
+        <div class="panel bet-row" id="bet-row"><span class="lbl">Stake</span></div>
         <button id="start-btn" disabled>Waiting&hellip;</button>
         <div class="paytable-hint">
-          Five formats, nine venues &mdash; top prizes up to <b>&times;12</b> &nbsp;&middot;&nbsp; 96% RTP
+          Five formats, nine venues${topBand() ? ` &mdash; 1st place pays up to <b>&times;${topBand()}</b>` : ''}
         </div>
+        <div class="lodge-toast" id="lodge-toast" role="status"></div>
       </div>`;
     ui().appendChild(el);
     this.el = el;
@@ -100,19 +113,23 @@ export class MenuHud {
     });
 
     const betRow = el.querySelector('#bet-row');
-    for (const chips of BET_CHIPS) {
+    for (const amount of platform.amounts) {
       const b = document.createElement('button');
       b.className = 'chip';
-      b.innerHTML = `<i>${chips}</i>`;
-      b.dataset.v = chips;
+      b.innerHTML = `<i>${esc(platform.formatShort(amount))}</i>`;
+      b.dataset.v = amount;
+      b.title = platform.format(amount);
       b.addEventListener('click', () => {
-        this.bet = chips;
-        state.bet = chips;
+        this.bet = amount;
+        state.bet = amount;
         this._refreshBets();
-        this.cb.onBetChange?.(chips);
+        this.cb.onBetChange?.(amount);
       });
       betRow.appendChild(b);
     }
+    // the platform moves the balance (a play, a collect): keep the pill true
+    this._offBalance = platform.on('balance', () => this.refreshBalance());
+    this._placing = false;
 
     this.startBtn = el.querySelector('#start-btn');
     this.startBtn.addEventListener('click', () => this.cb.onStart?.());
@@ -154,7 +171,7 @@ export class MenuHud {
 
   _lockLine(id) {
     const price = priceOf(id);
-    return `<span class="lock">${LOCK_ICON} ${fmt(price)} chips</span><button class="buy-inline" data-buy="${id}">Buy</button>`;
+    return `<span class="lock">${LOCK_ICON} ${fmt(price)} pts</span><button class="buy-inline" data-buy="${id}">Unlock</button>`;
   }
 
   _refreshGear(notify) {
@@ -182,8 +199,8 @@ export class MenuHud {
 
   _buy(id) {
     if (!buy(id)) {
-      this.el.querySelector('#balance-amt').classList.add('shake');
-      setTimeout(() => this.el.querySelector('#balance-amt')?.classList.remove('shake'), 500);
+      this.el.querySelector('#points-amt').classList.add('shake');
+      setTimeout(() => this.el.querySelector('#points-amt')?.classList.remove('shake'), 500);
       return;
     }
     this.refreshBalance();
@@ -195,10 +212,10 @@ export class MenuHud {
     for (const b of this.el.querySelectorAll('.chip')) {
       const v = Number(b.dataset.v);
       b.classList.toggle('sel', v === this.bet);
-      b.disabled = v > state.balance;
+      b.disabled = !platform.canAfford(v);
     }
-    if (this.bet > state.balance) {
-      const affordable = BET_CHIPS.filter((c) => c <= state.balance);
+    if (!platform.canAfford(this.bet)) {
+      const affordable = platform.amounts.filter((a) => platform.canAfford(a));
       if (affordable.length) {
         this.bet = affordable[affordable.length - 1];
         state.bet = this.bet;
@@ -210,8 +227,27 @@ export class MenuHud {
   }
 
   refreshBalance() {
-    this.el.querySelector('#balance-amt').textContent = fmt(state.balance);
+    const bal = this.el.querySelector('#balance-amt');
+    if (!bal) return;
+    bal.textContent = platform.balance == null ? '—' : platform.format(platform.balance);
+    this.el.querySelector('#points-amt').textContent = fmt(state.points ?? 0);
     this._refreshBets();
+  }
+
+  /** The stake is on its way to the server: nothing to press until it answers. */
+  setPlacing(on) {
+    this._placing = !!on;
+    this._refreshStart();
+  }
+
+  /** A short message under the drop-in button. */
+  toast(msg) {
+    const t = this.el.querySelector('#lodge-toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => t.classList.remove('show'), 4200);
   }
 
   addRider({ name, color, me = false, gearName = null }) {
@@ -231,21 +267,27 @@ export class MenuHud {
   }
 
   _refreshStart() {
-    const canAfford = state.balance >= BET_CHIPS[0];
+    if (!this.startBtn) return;
+    const canAfford = platform.amounts.some((a) => platform.canAfford(a));
     const locked = !owns(this.gear.id) || !owns(this.outfit.id);
-    const ready = this._lobbyFull && canAfford && this.bet <= state.balance && !locked;
+    const ready = this._lobbyFull && canAfford && platform.canAfford(this.bet) && !locked && !this._placing;
     this.startBtn.disabled = !ready;
-    this.startBtn.textContent = !this._lobbyFull ? 'Waiting…' : !canAfford ? 'No chips!' : locked ? 'Buy to ride' : 'Drop In';
+    this.startBtn.textContent = this._placing ? 'Placing…'
+      : !this._lobbyFull ? 'Waiting…'
+        : !canAfford ? 'Balance too low'
+          : locked ? 'Unlock to ride' : 'Drop In';
   }
 
   destroy() {
+    this._offBalance?.();
+    clearTimeout(this._toastT);
     this.el.remove();
     document.getElementById('shop')?.remove();
   }
 }
 
 // ------------------------------------------------------------ pro shop ----
-/** The pro shop overlay: rides and outfits by shelf, bought with chips. */
+/** The pro shop overlay: rides and outfits by shelf, unlocked with lodge points. */
 export function openShop({ onEquip, onClose }) {
   document.getElementById('shop')?.remove();
   const el = document.createElement('div');
@@ -254,7 +296,7 @@ export function openShop({ onEquip, onClose }) {
     <div class="panel shop-card">
       <div class="shop-head">
         <div class="shop-title">${SHOP_ICON} <b>Pro Shop</b></div>
-        <div class="shop-bal">${CHIP_ICON}<span id="shop-bal"></span></div>
+        <div class="shop-bal" title="Lodge points: earned by riding">${POINTS_ICON}<span id="shop-bal"></span><small>pts</small></div>
         <button class="shop-close" id="shop-close" aria-label="close">&times;</button>
       </div>
       <div class="shop-tabs" id="shop-tabs">
@@ -264,7 +306,7 @@ export function openShop({ onEquip, onClose }) {
     </div>`;
   ui().appendChild(el);
   let tab = 'featured';
-  const bal = () => (el.querySelector('#shop-bal').textContent = fmt(state.balance));
+  const bal = () => (el.querySelector('#shop-bal').textContent = fmt(state.points ?? 0));
   const render = () => {
     for (const b of el.querySelectorAll('.stab')) b.classList.toggle('sel', b.dataset.tab === tab);
     const grid = el.querySelector('#shop-grid');
@@ -277,7 +319,7 @@ export function openShop({ onEquip, onClose }) {
           ? `<button class="item-btn equipped" disabled>${CHECK_ICON} Equipped</button>`
           : owned
             ? `<button class="item-btn" data-equip="${it.id}">Equip</button>`
-            : `<button class="item-btn buy" data-buy="${it.id}"${state.balance < it.price ? ' disabled' : ''}>${CHIP_ICON} ${fmt(it.price)}</button>`;
+            : `<button class="item-btn buy" data-buy="${it.id}"${(state.points ?? 0) < it.price ? ' disabled' : ''}>${POINTS_ICON} ${fmt(it.price)}</button>`;
         return `<div class="item-card${equipped ? ' on' : ''}">
           <div class="item-art ${it.kind}"><img src="${itemArt(it)}" alt=""><span class="swatch">${swatch}</span></div>
           <div class="item-name">${it.name}</div>
@@ -447,19 +489,24 @@ const ticket = (ev) => `
   <div class="ev-shot" style="background-image:url('events/${ev.id}.jpg')">
     <div class="ev-shot-fade"></div>
     <div class="ev-flag">${ev.nation ?? ev.flag} <span>${ev.place}</span></div>
-    ${topPrize(ev) >= 6 ? '<div class="ev-ribbon">Major</div>' : ''}
+    ${ev.major ? '<div class="ev-ribbon">Major</div>' : ''}
     <div class="ev-shot-foot">
       <div class="ev-name">${ev.name}</div>
-      <div class="ev-top">Top prize <b>&times;${topPrize(ev)}</b></div>
+      ${topBand() ? `<div class="ev-top">Top prize <b>&times;${topBand()}</b></div>` : ''}
     </div>
   </div>`;
 
-const prizeTable = (ev) => `
+// what each placing pays, read off the platform's ladder — the same at
+// every venue, since the venue never sets the odds
+const prizeTable = () => {
+  const bands = prizeBands(platform.ladder);
+  if (!bands.length) return '';
+  const range = (b) => (b.min === b.max ? `&times;${b.min}` : `&times;${b.min}&ndash;${b.max}`);
+  return `
   <div class="ev-table">
-    ${ev.table
-      .map((r) => `<span class="ev-cell ${podium(r.pos)}"><i>${r.pos}${ORD[r.pos - 1]}</i><b>&times;${r.mult}</b></span>`)
-      .join('')}
+    ${bands.map((b) => `<span class="ev-cell ${podium(b.pos)}"><i>${b.pos}${ORD[b.pos - 1]}</i><b>${range(b)}</b></span>`).join('')}
   </div>`;
+};
 
 const statChips = (format) => `
   <div class="stat-chips">
@@ -487,7 +534,7 @@ export function showEventRoller(events, chosen, formats, format, onDone) {
   const el = document.createElement('div');
   el.id = 'event-roller';
   el.innerHTML = `
-    <div class="ev-card${topPrize(chosen) >= 6 ? ' ev-hype' : ''}">
+    <div class="ev-card${chosen.major ? ' ev-hype' : ''}">
       ${cupHead("Tonight's event")}
       <div class="ev-window" id="ev-window"></div>
       <div class="ev-detail" id="ev-detail"></div>
@@ -519,7 +566,7 @@ export function showEventRoller(events, chosen, formats, format, onDone) {
       // lock it in
       win.innerHTML = ticket(chosen);
       card.classList.add('ev-locked');
-      detail.innerHTML = `<div class="ev-tag">${chosen.tag}</div>${prizeTable(chosen)}`;
+      detail.innerHTML = `<div class="ev-tag">${chosen.tag}</div>${prizeTable()}`;
       // second reel: the format, spun quickly and locked in under the venue
       const fmtEl = document.createElement('div');
       fmtEl.className = 'ev-format-slot';
@@ -553,11 +600,23 @@ export function showEventRoller(events, chosen, formats, format, onDone) {
 }
 
 // ------------------------------------------------------------- results ----
-export function showResults({ event, format, standings, playerPos, bet, payout, style, reveal = false, onAgain, onLodge }) {
+/**
+ * The official sheet, and the prize.
+ *
+ * The prize counts up from nothing to the round's win, and every value it
+ * shows goes to onShown — that is what the Ragency engine is told the player
+ * saw. Once the count lands, `playedOut` resolves with the final figure, and
+ * the caller reports and collects. The way out stays shut until `settled()`:
+ * a round has to be paid before the next one can be played.
+ *
+ * Returns { playedOut, collectFailed(message) → Promise (resolves on retry),
+ *           settled({ balance, earned }) }.
+ */
+export function showResults({ event, format, standings, playerPos, style, prize, onShown, reveal = false, onAgain, onLodge }) {
   const el = document.createElement('div');
   el.id = 'results';
   const sfx = ORD[playerPos - 1];
-  const net = payout - bet;
+  const net = prize.win - prize.stake;
   const scored = format?.scored ?? 'time';
   const solo = !!format?.solo;
   // what the sheet was judged on
@@ -581,13 +640,13 @@ export function showResults({ event, format, standings, playerPos, bet, payout, 
   // a solo run's sheet is posted one rider at a time, last place first
   const rv = reveal ? ' rv' : '';
   el.innerHTML = `
-    <div class="panel results-card${event && topPrize(event) >= 6 ? ' ev-hype' : ''}">
+    <div class="panel results-card${event?.major ? ' ev-hype' : ''}">
       ${cupHead('Official results')}
       ${event ? ticket(event) : ''}
       ${format ? formatLine(format) : ''}
       <div class="big-pos ${podium(playerPos)}${rv ? ' rv-late' : ''}">${playerPos}<small>${sfx}</small></div>
       <div class="payout-line${net < 0 ? ' loss' : ''}${rv ? ' rv-late' : ''}">
-        Bet ${fmt(bet)} &rarr; paid <b>${fmt(payout)}</b> chips
+        Stake ${esc(prize.format(prize.stake))} &rarr; prize <b id="prize-amt">${esc(prize.format(0))}</b>
       </div>
       ${scoreLine}
       <ul class="standings">
@@ -598,32 +657,131 @@ export function showResults({ event, format, standings, playerPos, bet, payout, 
               <span class="dot" style="background:${hex(r.color)}"></span>
               <span class="nm">${r.name}</span>
               ${cell(r)}
-              ${r.me ? `<span class="mult">&times;${r.mult}</span>` : ''}
+              ${r.me ? `<span class="mult" id="prize-mult">${fmtX(0)}</span>` : ''}
             </li>`
           )
           .join('')}
       </ul>
+      <div class="settle-line" id="settle-line" role="status">Settling&hellip;</div>
       <div class="results-btns">
-        <button id="res-lodge">Back to Lodge</button>
-        <button id="res-again" class="primary">Race Again</button>
+        <button id="res-lodge" disabled>Back to Lodge</button>
+        <button id="res-again" class="primary" disabled>Race Again</button>
       </div>
       ${sponsorRow()}
     </div>`;
   ui().appendChild(el);
+
+  // the prize appears with the placing: straight away, or at the end of a
+  // solo sheet's staged reveal
+  let showAt = 450;
   if (reveal) {
-    // post the sheet from the back of the field to the winner, then the
-    // player's placing and the payout
     const rows = [...el.querySelectorAll('.standings li')].sort((a, b) => Number(b.dataset.pos) - Number(a.dataset.pos));
     rows.forEach((li, i) => setTimeout(() => li.classList.add('in'), 500 + i * 750));
-    setTimeout(() => el.querySelectorAll('.rv-late').forEach((n) => n.classList.add('in')), 500 + rows.length * 750 + 200);
+    showAt = 500 + rows.length * 750 + 200;
+    setTimeout(() => el.querySelectorAll('.rv-late').forEach((n) => n.classList.add('in')), showAt);
   }
-  el.querySelector('#res-again').addEventListener('click', () => {
+
+  // the count-up: whole minor units only, so every figure shown is a real
+  // amount; the last frame lands exactly on the win
+  const amtEl = el.querySelector('#prize-amt');
+  const multEl = el.querySelector('#prize-mult');
+  const paint = (v) => {
+    amtEl.textContent = prize.format(v);
+    if (multEl) multEl.innerHTML = fmtX(prize.stake > 0 ? v / prize.stake : 0);
+    onShown?.(v);
+  };
+  const playedOut = new Promise((resolve) => {
+    setTimeout(() => {
+      if (prize.win <= 0) {
+        paint(0);
+        resolve(0);
+        return;
+      }
+      const dur = Math.min(1800, 500 + Math.log10(1 + prize.win / Math.max(1, prize.stake)) * 900);
+      const t0 = performance.now();
+      const step = () => {
+        const t = Math.min(1, (performance.now() - t0) / dur);
+        const e = 1 - (1 - t) ** 3;
+        const v = t >= 1 ? prize.win : Math.min(prize.win, Math.round(prize.win * e));
+        paint(v);
+        if (t >= 1) resolve(prize.win);
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }, showAt);
+  });
+
+  const line = el.querySelector('#settle-line');
+  const again = el.querySelector('#res-again');
+  const lodge = el.querySelector('#res-lodge');
+  again.addEventListener('click', () => {
     el.remove();
     onAgain();
   });
-  el.querySelector('#res-lodge').addEventListener('click', () => {
+  lodge.addEventListener('click', () => {
     el.remove();
     onLodge();
   });
+
+  return {
+    el,
+    playedOut,
+    /** The collect failed: say so, and wait for the player to try again. */
+    collectFailed(message) {
+      return new Promise((resolve) => {
+        line.classList.add('err');
+        // the message can come from the server: text, never markup
+        line.textContent = `${message} `;
+        const b = document.createElement('button');
+        b.className = 'retry primary';
+        b.id = 'res-retry';
+        b.textContent = 'Try again';
+        line.appendChild(b);
+        b.addEventListener('click', () => {
+          line.classList.remove('err');
+          line.innerHTML = 'Settling&hellip;';
+          resolve();
+        }, { once: true });
+      });
+    },
+    /** Paid and closed: open the way out. */
+    settled({ balance, earned }) {
+      line.classList.remove('err');
+      line.innerHTML = `Balance <b>${esc(balance)}</b>${earned ? ` &nbsp;&middot;&nbsp; ${POINTS_ICON} +${fmt(earned)} lodge points` : ''}`;
+      again.disabled = false;
+      lodge.disabled = false;
+    },
+  };
+}
+
+// -------------------------------------------------------------- notice ----
+/**
+ * A blocking message over everything: the connection to the platform, a
+ * session that has ended, anything the player has to act on before the game
+ * can go on. actions: [{ label, primary, onClick }] — none means the message
+ * is final (the game cannot carry on from here).
+ */
+export function showNotice({ title, message, actions = [] }) {
+  document.getElementById('notice')?.remove();
+  const el = document.createElement('div');
+  el.id = 'notice';
+  el.setAttribute('role', 'alertdialog');
+  el.innerHTML = `
+    <div class="panel notice-card">
+      ${cupHead(title)}
+      <p class="notice-msg"></p>
+      <div class="results-btns">${actions.map((a, i) => `<button data-i="${i}"${a.primary ? ' class="primary"' : ''}></button>`).join('')}</div>
+    </div>`;
+  // the message can carry text from the server: set as text, never as markup
+  el.querySelector('.notice-msg').textContent = message;
+  el.querySelectorAll('[data-i]').forEach((b) => {
+    const a = actions[Number(b.dataset.i)];
+    b.textContent = a.label;
+    b.addEventListener('click', () => {
+      el.remove();
+      a.onClick?.();
+    });
+  });
+  ui().appendChild(el);
   return el;
 }

@@ -3,8 +3,9 @@
 // shot into public/events/<id>.jpg — the card art for the event roller.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { EVENTS } from '../src/game/rtp.js';
+import { EVENTS } from '../src/game/venues.js';
 import fs from 'node:fs';
+import { withRollerzStub } from './rollerz-stub.mjs';
 
 fs.mkdirSync('public/events', { recursive: true });
 
@@ -12,6 +13,7 @@ const port = Number(process.env.PORT || 4211);
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 
 for (const ev of EVENTS) {

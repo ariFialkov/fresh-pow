@@ -3,9 +3,11 @@
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { mkdirSync } from 'node:fs';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4301, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 mkdirSync('public/events', { recursive: true });
 const ids = process.env.EV ? process.env.EV.split(',') : ['vermont', 'quebec', 'colorado', 'utah', 'bc', 'chile', 'nz', 'swiss', 'japan'];

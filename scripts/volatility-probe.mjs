@@ -3,22 +3,20 @@
 // clamp made the race a procession.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const port = Number(process.env.PORT || 4189);
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 await page.goto(`http://localhost:${port}/?format=race`); // a race with the field on the hill, no roller
-for (let tries = 0; ; tries++) {
-  await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
-  await page.click('#start-btn');
-  await page.waitForFunction(() => !!window.__fp?.race, undefined, { timeout: 10000 });
-  const pos = await page.evaluate(() => window.__fp.race.outcome.playerPos);
-  if (pos <= 2) break;
-  if (tries > 8) { console.error('no low draw'); process.exit(1); }
-  console.log(`drew ${pos}, reloading`);
-  await page.reload();
-}
+// a 2nd-place round (the x1.2 band), forced on the platform stand-in: a
+// placing with riders on both sides of the player, so lead changes show
+await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
+await page.evaluate(() => { window.__rz.force = 5; });
+await page.click('#start-btn');
+await page.waitForFunction(() => !!window.__fp?.race, undefined, { timeout: 10000 });
 await page.waitForFunction(() => window.__fp.race.stateName === 'racing', undefined, { timeout: 180000 });
 await page.keyboard.down('w');
 const seen = [];

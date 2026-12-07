@@ -12,10 +12,12 @@ import { SprayPool, GearTrails } from './snowfx.js';
 import { StartGate } from './startgate.js';
 import { mulberry32 } from './rng.js';
 import { SPEED_SCALE as S } from './tuning.js';
-import { drawOutcome, multiplierFor, EVENTS } from './rtp.js';
+import { EVENTS } from './venues.js';
+import { outcomeFromRound } from './outcome.js';
+import { platform } from './rollerz.js';
+import { earnPoints } from './wardrobe.js';
 import { THEMES } from './themes.js';
 import { Animals } from './animals.js';
-import { state, save } from './state.js';
 
 // style points for flattening a rider in the combined
 const KNOCKDOWN_PTS = 150;
@@ -74,11 +76,13 @@ export class RaceScene {
     this.sun = addLights(this.scene, theme).sun;
     this.snow = new Snowfall(this.scene);
 
-    // ---- the draw: outcome decided here, before anyone moves ----
+    // ---- the draw: settled by the platform before this scene was built ----
+    // The round arrives already played on the server (rollerz.js): the stake
+    // is taken, the band decided, the payout fixed. All the race does is
+    // read which placing that band stands for and pace the field onto it.
+    if (!opts.round) throw new Error('A race needs a round from the platform.');
     const raceRng = mulberry32(opts.seed ^ 0xbe77e7);
-    this.outcome = drawOutcome(raceRng, opts.bet, this.event.table);
-    state.balance = Math.round((state.balance - opts.bet) * 100) / 100;
-    save();
+    this.outcome = outcomeFromRound(opts.round, raceRng);
 
     this.hud = new RaceHud(this.format);
     // spray matches this mountain's snow tone, lifted toward white the way
@@ -445,11 +449,10 @@ export class RaceScene {
   }
 
   _finish() {
-    // the drawn position is what pays — and thanks to the pacing guarantees
-    // it matches what just crossed the line
-    const { playerPos, bet, payout } = this.outcome;
-    state.balance = Math.round((state.balance + payout) * 100) / 100;
-    save();
+    // the drawn position is what the round's payout stands for — and thanks
+    // to the pacing guarantees it matches what just crossed the line. The
+    // money itself never passes through here: the platform pays it at collect.
+    const { playerPos, round } = this.outcome;
 
     // the sheet: the player's numbers are real, the bots' are dealt so the
     // format's totals rank in the drawn order (bots still on course get a
@@ -464,24 +467,64 @@ export class RaceScene {
     });
     for (const b of this.bots) b.style = scores.bots.find((r) => r.rank === b.overall).style;
     const rows = [
-      { pos: playerPos, name: 'You', color: 0xfbbf24, me: true, mult: multiplierFor(playerPos, this.event.table), score: scores.player },
+      { pos: playerPos, name: 'You', color: 0xfbbf24, me: true, mult: round.multiplier, score: scores.player },
       ...this.bots.map((b) => ({ pos: b.overall, name: b.identity.name, color: b.identity.color, me: false, score: scores.bots.find((r) => r.rank === b.overall) })),
     ].sort((a, b) => a.pos - b.pos);
 
     if (this._resultsShown) return;
     this._resultsShown = true;
-    showResults({
+    // the score the sheet was judged on, where the format judges one — it
+    // stands for the placing, so Ragency hears it alongside the win
+    const score = this.format.scored === 'time' ? undefined : scores.player?.total;
+    const view = showResults({
       event: this.event,
       format: this.format,
       reveal: this.solo,
       standings: rows,
       playerPos,
-      bet,
-      payout,
       style: this.player.style,
+      prize: { stake: round.stake, win: round.win, format: (n) => platform.format(n) },
+      // every value the prize counter shows, as it shows it
+      onShown: (shown) => platform.show(round, shown, score),
       onAgain: () => this.cb.onExit('again'),
       onLodge: () => this.cb.onExit('lodge'),
     });
+    view.playedOut.then((shown) => this._settle(view, round, shown, score, playerPos));
+  }
+
+  /**
+   * The round is played out on screen: tell Ragency what the player saw, then
+   * collect. Collect is the one call that may need retrying, and retrying it
+   * is safe, so a failure keeps the sheet up with a button for another go.
+   * The way out of the results stays shut until the round is paid.
+   */
+  async _settle(view, round, shown, score, playerPos) {
+    platform.report(round, shown, score);
+    for (;;) {
+      try {
+        await platform.collect(round);
+        break;
+      } catch (err) {
+        const info = platform.classify(err);
+        platform.log('warn', 'collect_failed', { round_id: round.roundId, code: String(info.code ?? '') });
+        if (['session-end', 'blocked', 'elsewhere', 'reload', 'fatal'].includes(info.kind)) {
+          this.cb.onFatal?.(info);
+          return;
+        }
+        await view.collectFailed(info.message); // resolves on the player's retry
+      }
+    }
+    const earned = earnPoints(this.player.style);
+    platform.log('info', 'round_settled', {
+      round_id: round.roundId,
+      format: this.format.id,
+      venue: this.event.id,
+      placing: playerPos,
+      band: round.band ?? -1,
+      stake: round.stake,
+      win: round.win,
+    });
+    view.settled({ balance: platform.format(platform.balance), earned });
   }
 
   _updateCamera(dt, snap) {

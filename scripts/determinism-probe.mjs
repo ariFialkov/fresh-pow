@@ -1,16 +1,20 @@
 // Determinism under adversarial riding: a ghost player on extreme pace
 // scripts — flat out at the physics ceiling, a crawl, a long stop just
 // short of the line — in the race and combined formats, several draws
-// each. Every run must cross in the planned position, show the drawn
-// placing, pay the drawn payout, and settle a sheet ranked in the drawn
+// each. Every run must cross in the planned position, show the placing the
+// platform round's band stands for, show and collect exactly its win (the
+// platform is the offline stand-in, which also forces each run's band so
+// every placing comes up), and settle a sheet ranked in the drawn
 // order. Also reports the largest single-tick bot jump (the visible cost
 // of a floor clamp) so snaps stay small.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const port = 4371;
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
+await withRollerzStub(page); // the platform, offline
 page.on('pageerror', (e) => console.error('pageerror:', e));
 
 // The pace scripts are written at the game's base speed scale and stretched
@@ -26,13 +30,16 @@ const formats = (process.env.FORMATS || 'race,combined').split(',');
 const scripts = (process.env.SCRIPTS || Object.keys(SCRIPTS).join(',')).split(',');
 const draws = Number(process.env.DRAWS || 2);
 let fails = 0;
+let runN = 0;
 
 for (const format of formats) {
   for (const name of scripts) {
     for (let k = 0; k < draws; k++) {
       await page.goto(`http://localhost:${port}/?event=utah&format=${format}`);
       await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
-      const before = await page.evaluate(() => JSON.parse(localStorage.getItem('freshpow_save_v1'))?.balance ?? 1000);
+      // a band per run, cycling so each placing (5th..1st, and the top band) comes up
+      const band = [0, 3, 4, 5, 8, 11][runN++ % 6];
+      const before = await page.evaluate((b) => { window.__rz.force = b; return window.__fp.platform.balance; }, band);
       await page.evaluate(() => document.querySelector('#start-btn').click());
       await page.waitForFunction(() => window.__fp?.race?.stateName === 'racing', undefined, { timeout: 120000 });
       const res = await page.evaluate(async ([fn, style]) => {
@@ -80,15 +87,20 @@ for (const format of formats) {
           await new Promise((k) => requestAnimationFrame(k));
         }
         await new Promise((k) => setTimeout(k, 300));
+        // the round settles after the prize has counted up: wait for the collect
+        const s0 = performance.now();
+        while (document.querySelector('#res-again')?.disabled && performance.now() - s0 < 30000) await new Promise((k) => setTimeout(k, 100));
         const rows = [...document.querySelectorAll('.standings li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim());
         // the total per row (the combined breakdown sits in a <small> before it)
         const totals = [...document.querySelectorAll('.standings li')].map((li) => Number(li.querySelector('.sc')?.lastChild?.textContent.replace(/,/g, '') ?? NaN));
         return {
-          drawn: r.outcome.playerPos, payout: r.outcome.payout, bet: r.outcome.bet,
+          drawn: r.outcome.playerPos, win: r.outcome.round.win, stake: r.outcome.round.stake, band: r.outcome.round.band,
+          prizeOk: document.querySelector('#prize-amt')?.textContent === window.__fp.platform.format(r.outcome.round.win),
+          ragencyOk: window.__rz.reports.find((x) => x.roundId === r.outcome.round.roundId)?.ok === true,
           planned: r.playerCross, crossed: r.finishOrder.findIndex((f) => f.me) + 1,
           crossing: r.finishOrder.map((f) => (f.me ? 'You' : `${f.name}(${r.bots.find((b) => b.identity.name === f.name).rank})`)),
           bigPos: document.querySelector('.big-pos')?.textContent, rows, totals,
-          balance: JSON.parse(localStorage.getItem('freshpow_save_v1'))?.balance,
+          balance: window.__fp.platform.balance,
           maxJump: +maxJump.toFixed(1), jumpWho, style: P.style, time: +(r.playerClock ?? 0).toFixed(1), snaps: window.__snaps || [],
         };
       }, [SCRIPTS[name].toString(), format === 'combined' && k % 2 ? 1200 : 0]);
@@ -96,10 +108,10 @@ for (const format of formats) {
       const ordered = format === 'race' ? true : totals.every((v, i) => i === 0 || totals[i - 1] > v);
       const crossOrderOk = res.crossing.filter((c) => c !== 'You').map((c) => Number(c.match(/\((\d)\)/)[1])).every((r, i, a) => i === 0 || a[i - 1] < r);
       const ok = res.crossed === res.planned && res.bigPos.startsWith(String(res.drawn)) && ordered && crossOrderOk
-        && Math.abs(res.balance - (before - res.bet + res.payout)) < 0.01;
+        && res.balance === before - res.stake + res.win && res.prizeOk && res.ragencyOk;
       if (!ok) fails++;
       if (res.snaps.length) console.log('   snaps:', JSON.stringify(res.snaps));
-      console.log(`${ok ? 'OK  ' : 'FAIL'} ${format}/${name}#${k}: drawn ${res.drawn} planned ${res.planned} crossed ${res.crossed} shown ${res.bigPos} time ${res.time}s style ${res.style} maxJump ${res.maxJump} m (${res.jumpWho}) | ${res.crossing.join(' ')}${format === 'combined' ? ` | ${res.rows.join(' | ')}` : ''}`);
+      console.log(`${ok ? 'OK  ' : 'FAIL'} ${format}/${name}#${k}: band ${res.band} win ${res.win}/${res.stake} prize ${res.prizeOk ? 'ok' : 'WRONG'} ragency ${res.ragencyOk ? 'ok' : 'NOT OK'} drawn ${res.drawn} planned ${res.planned} crossed ${res.crossed} shown ${res.bigPos} time ${res.time}s style ${res.style} maxJump ${res.maxJump} m (${res.jumpWho}) | ${res.crossing.join(' ')}${format === 'combined' ? ` | ${res.rows.join(' | ')}` : ''}`);
     }
   }
 }

@@ -195,7 +195,7 @@ export class GamepadDriver {
   // ---------- menus ----------
   /** The topmost thing on screen with buttons in it, if any. */
   _overlay() {
-    for (const id of ['shop', 'results', 'menu-ui']) {
+    for (const id of ['notice', 'shop', 'results', 'menu-ui']) {
       const el = document.getElementById(id);
       if (el && el.offsetParent !== null) return el;
     }

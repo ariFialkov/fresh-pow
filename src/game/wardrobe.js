@@ -1,7 +1,14 @@
 // Wardrobe and the pro shop: what the rider wears, what they ride, what it
-// costs in chips. Purely cosmetic — nothing here changes how a run goes.
-// Ownership lives in the save (state.owned); a starter ride of each type and
-// the classic outfit come free.
+// costs in lodge points. Purely cosmetic — nothing here changes how a run
+// goes. Ownership lives in the save (state.owned); a starter ride of each
+// type and the classic outfit come free.
+//
+// Lodge points are earned by riding and spent here, and that is all they do.
+// They are not money: they cannot be bought, cashed out or staked, and they
+// never touch the player's balance, which belongs to the Rollerz platform and
+// which the game has no way to spend. Every finished run earns a flat amount
+// plus a share of the style points the rider landed — the skill side of the
+// game pays the shop, while the draw only ever pays money.
 import { EQUIPMENT } from './equipment.js';
 import { state, save } from './state.js';
 
@@ -38,12 +45,21 @@ export function owns(id) {
   return FREE.has(id) || (state.owned ?? []).includes(id);
 }
 
-/** Buy with chips. Returns false if broke or already owned. */
+/** Lodge points a finished run earns: a flat amount, plus a tenth of its style. */
+export const POINTS_PER_RUN = 40;
+export function earnPoints(style) {
+  const earned = POINTS_PER_RUN + Math.max(0, Math.floor((Number(style) || 0) / 10));
+  state.points = (state.points ?? 0) + earned;
+  save();
+  return earned;
+}
+
+/** Unlock with lodge points. Returns false if short or already owned. */
 export function buy(id) {
   if (owns(id)) return false;
   const price = priceOf(id);
-  if (state.balance < price) return false;
-  state.balance = Math.round((state.balance - price) * 100) / 100;
+  if ((state.points ?? 0) < price) return false;
+  state.points -= price;
   state.owned = [...(state.owned ?? []), id];
   save();
   return true;

@@ -2,10 +2,12 @@
 // room panel, desktop and phone.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { withRollerzStub } from './rollerz-stub.mjs';
 const server = await preview({ preview: { port: 4311, strictPort: true } });
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 for (const [w, h] of [[1000, 640], [400, 760]]) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
+  await withRollerzStub(page); // the platform, offline
   page.on('pageerror', (e) => console.error('pageerror:', e));
   await page.goto('http://localhost:4311/');
   await page.waitForFunction(() => { const b = document.querySelector('#start-btn'); return b && !b.disabled; }, undefined, { timeout: 120000 });
