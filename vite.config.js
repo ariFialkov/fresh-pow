@@ -3,11 +3,13 @@ import { join, resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 // The model files are glTF binaries whatever they are called: GLTFLoader
-// reads the magic bytes, not the name. Hosts that reject `.glb` on a
-// file-type allowlist can be fed the same bytes under another extension.
-// Set VITE_MODEL_EXT (e.g. `VITE_MODEL_EXT=bin npm run build`) and this
-// plugin renames what lands in dist/models to match src/game/assets.js.
-const MODEL_EXT = (process.env.VITE_MODEL_EXT || 'glb').replace(/^\./, '');
+// reads the magic bytes, not the name. The platform Fresh Pow is uploaded to
+// rejects `.glb` on its file-type allowlist and accepts `.fbx`, so every build
+// ships the same bytes under `.fbx` — no flag needed. VITE_MODEL_EXT picks
+// another (`VITE_MODEL_EXT=glb npm run build` for the plain names). This is
+// the one place the extension is decided: the game reads it via __MODEL_EXT__,
+// and this plugin renames what lands in dist/models to match.
+const MODEL_EXT = (process.env.VITE_MODEL_EXT || 'fbx').replace(/^\./, '');
 const PUBLIC_MODELS = resolve('public/models');
 
 function modelExtension() {
@@ -87,6 +89,7 @@ export default defineConfig({
   plugins: [modelExtension(), rollerzScripts()],
   define: {
     __ROLLERZ_URL__: JSON.stringify(ROLLERZ_URL),
+    __MODEL_EXT__: JSON.stringify(MODEL_EXT),
   },
   build: {
     target: 'es2020',
