@@ -3,14 +3,66 @@ import { join, resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 // The model files are glTF binaries whatever they are called: GLTFLoader
-// reads the magic bytes, not the name. The platform Fresh Pow is uploaded to
-// rejects `.glb` on its file-type allowlist and accepts `.fbx`, so every build
-// ships the same bytes under `.fbx` — no flag needed. VITE_MODEL_EXT picks
-// another (`VITE_MODEL_EXT=glb npm run build` for the plain names). This is
-// the one place the extension is decided: the game reads it via __MODEL_EXT__,
-// and this plugin renames what lands in dist/models to match.
-const MODEL_EXT = (process.env.VITE_MODEL_EXT || 'fbx').replace(/^\./, '');
+// reads the magic bytes, not the name. Builds are pushed to Rollerz with
+// `rollerz push`, which only accepts the file types on its allowlist (below);
+// .glb and .fbx are not on it, .bin is. So every build ships the same bytes
+// under .bin, no flag needed. VITE_MODEL_EXT picks another
+// (`VITE_MODEL_EXT=glb npm run build` for the plain names). This is the one
+// place the extension is decided: the game reads it via __MODEL_EXT__, and
+// this plugin renames what lands in dist/models to match.
+const MODEL_EXT = (process.env.VITE_MODEL_EXT || 'bin').replace(/^\./, '');
 const PUBLIC_MODELS = resolve('public/models');
+
+// The file types `rollerz push` accepts — ALLOWED_BUNDLE_EXTENSIONS in
+// @rollerz/game-devs 0.2.0, the CLI that uploads builds. A .br or .gz on top
+// of one of these is fine; dot-files are refused outright. Every build is
+// checked against this list when it finishes, so a file the platform would
+// turn away fails here, on your machine, rather than at upload.
+const ROLLERZ_PUSHABLE = new Set([
+  '.html', '.js', '.mjs', '.css', '.wasm', '.map', '.json', '.xml', '.txt', '.csv',
+  '.bin', '.data', '.dat', '.pak', '.bundle', '.unityweb',
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico', '.ktx2', '.basis', '.dds',
+  '.mp3', '.ogg', '.wav', '.m4a', '.webm', '.mp4',
+  '.woff', '.woff2', '.ttf', '.otf', '.dylib', '.plist',
+]);
+
+function pushable(name) {
+  let n = name.toLowerCase();
+  if (n.endsWith('.br') || n.endsWith('.gz')) n = n.slice(0, n.lastIndexOf('.'));
+  const dot = n.lastIndexOf('.');
+  return dot !== -1 && ROLLERZ_PUSHABLE.has(n.slice(dot));
+}
+
+function rollerzPushCheck() {
+  let outDir = 'dist';
+  return {
+    name: 'fresh-pow-rollerz-push-check',
+    configResolved(cfg) {
+      outDir = cfg.build.outDir;
+    },
+    // after every other plugin has finished writing (the model rename included)
+    closeBundle: {
+      order: 'post',
+      handler() {
+        const bad = [];
+        const walk = (dir, rel) => {
+          for (const e of readdirSync(dir, { withFileTypes: true })) {
+            const path = rel ? `${rel}/${e.name}` : e.name;
+            if (e.name.startsWith('.')) bad.push(`${path} (hidden files are refused)`);
+            else if (e.isDirectory()) walk(join(dir, e.name), path);
+            else if (!pushable(e.name)) bad.push(path);
+          }
+        };
+        const root = resolve(outDir);
+        if (existsSync(root)) walk(root, '');
+        if (bad.length) {
+          throw new Error(`rollerz push would refuse these files in ${outDir}/:\n  ${bad.join('\n  ')}\n`
+            + 'Only the file types on its allowlist can be uploaded (see vite.config.js).');
+        }
+      },
+    },
+  };
+}
 
 function modelExtension() {
   let outDir = 'dist';
@@ -86,7 +138,7 @@ function rollerzScripts() {
 export default defineConfig({
   // Relative base so the built app works from any static host or sub-path
   base: './',
-  plugins: [modelExtension(), rollerzScripts()],
+  plugins: [modelExtension(), rollerzScripts(), rollerzPushCheck()],
   define: {
     __ROLLERZ_URL__: JSON.stringify(ROLLERZ_URL),
     __MODEL_EXT__: JSON.stringify(MODEL_EXT),

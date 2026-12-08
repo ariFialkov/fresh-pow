@@ -169,13 +169,13 @@ after first load (shell precache + cache-first runtime caching of hashed assets)
 `dist/` folder to any static host — the base path is relative, so sub-path hosting (e.g.
 GitHub Pages) works out of the box.
 
-### Hosts that reject `.glb`
+### Uploading to Rollerz: `.bin` models
 
-Some upload targets vet files by extension and refuse `.glb`, including the platform this
-game is uploaded to. The models are glTF binaries and `GLTFLoader` identifies them by their
-magic bytes rather than their name, so every build ships them as `.fbx`, which that platform
-accepts. Nothing needs setting: `npm run build` gives `dist/models/props.fbx` and so on.
-Another extension is one variable away:
+Builds are uploaded with `rollerz push` (`@rollerz/game-devs`), which only accepts the file
+types on its allowlist. `.glb` and `.fbx` are not on it; `.bin` is. The models are glTF
+binaries and `GLTFLoader` identifies them by their magic bytes rather than their name, so
+every build ships them as `.bin`: `npm run build` gives `dist/models/props.bin` and so on,
+with nothing to set. Another extension is one variable away:
 
 ```bash
 VITE_MODEL_EXT=glb npm run build   # dist/models/props.glb, the plain names
@@ -183,7 +183,8 @@ VITE_MODEL_EXT=glb npm run build   # dist/models/props.glb, the plain names
 
 The extension is decided once, in `vite.config.js`: the build renames what it emits and
 hands the same value to `src/game/assets.js`, which builds the URLs, so the two never
-drift. Converting to FBX is not an option: the format cannot carry the meshopt
+drift. The build also checks everything it wrote against the uploader's allowlist and fails,
+naming the files, if `rollerz push` would refuse any of them. Converting to FBX is not an option: the format cannot carry the meshopt
 compression or packed textures these files rely on, and the assets would grow roughly
 tenfold. The `.fbx` files under `public/models` are the originals the `tools/*.html`
 converters read during development; nothing loads them at runtime and the build leaves them
